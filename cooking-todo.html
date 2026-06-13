@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cooking To-Do</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-stone-50 min-h-screen text-stone-800">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    function parseClaudeJson(raw) {
+      const cleaned = raw
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '');
+      return JSON.parse(cleaned);
+    }
+
+    function validateResult(data) {
+      if (!data || typeof data !== 'object') return false;
+      const { mealPlan, groceryList, substitutions, budgetFeasibility } = data;
+      if (!mealPlan?.breakfast?.name || !mealPlan?.lunch?.name || !mealPlan?.dinner?.name) return false;
+      if (!Array.isArray(groceryList) || !Array.isArray(substitutions)) return false;
+      if (!budgetFeasibility || typeof budgetFeasibility.fitsBudget !== 'boolean') return false;
+      return true;
+    }
+
+    function LoadingSpinner() {
+      return (
+        <div className="flex flex-col items-center justify-center py-12 gap-3">
+          <div className="w-10 h-10 border-4 border-orange-200 border-t-orange-500 rounded-full animate-spin" />
+          <p className="text-stone-500 text-sm">Planning your meals…</p>
+        </div>
+      );
+    }
+
+    function MealPlanCard({ mealPlan }) {
+      const meals = [
+        { key: 'breakfast', label: 'Breakfast', icon: '🌅' },
+        { key: 'lunch', label: 'Lunch', icon: '☀️' },
+        { key: 'dinner', label: 'Dinner', icon: '🌙' },
+      ];
+
+      return (
+        <div className="bg-white rounded-xl shadow-sm border border-stone-200 p-6">
+          <h2 className="text-lg font-semibold text-stone-900 mb-4">Meal Plan</h2>
+          <div className="space-y-4">
+            {meals.map(({ key, label, icon }) => (
+              <div key={key} className="flex gap-3 pb-4 border-b border-stone-100 last:border-0 last:pb-0">
+                <span className="text-xl">{icon}</span>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-orange-600">{label}</p>
+                  <p className="font-medium text-stone-900">{mealPlan[key].name}</p>
+                  <p className="text-sm text-stone-500 mt-0.5">{mealPlan[key].description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function GroceryListCard({ groceryList, checkedItems, onToggle }) {
+      return (
+        <div className="bg-white rounded-xl shadow-sm border border-stone-200 p-6">
+          <h2 className="text-lg font-semibold text-stone-900 mb-4">Grocery List</h2>
+          <div className="space-y-5">
+            {groceryList.map((group, gi) => (
+              <div key={gi}>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-400 mb-2">
+                  {group.category}
+                </h3>
+                <ul className="space-y-2">
+                  {(group.items || []).map((item, ii) => {
+                    const id = `${gi}-${ii}`;
+                    const checked = checkedItems.has(id);
+                    return (
+                      <li key={id} className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          id={id}
+                          checked={checked}
+                          onChange={() => onToggle(id)}
+                          className="mt-1 w-4 h-4 rounded border-stone-300 text-orange-500 focus:ring-orange-400 cursor-pointer"
+                        />
+                        <label
+                          htmlFor={id}
+                          className={`text-sm cursor-pointer select-none ${checked ? 'line-through text-stone-400' : 'text-stone-700'}`}
+                        >
+                          <span className="font-medium">{item.name}</span>
+                          {item.quantity && (
+                            <span className="text-stone-400 ml-2">— {item.quantity}</span>
+                          )}
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function SubstitutionsCard({ substitutions }) {
+      if (!substitutions.length) {
+        return (
+          <div className="bg-white rounded-xl shadow-sm border border-stone-200 p-6">
+            <h2 className="text-lg font-semibold text-stone-900 mb-2">Substitutions</h2>
+            <p className="text-sm text-stone-500">No substitutions needed.</p>
+          </div>
+        );
+      }
+
+      return (
+        <div className="bg-white rounded-xl shadow-sm border border-stone-200 p-6">
+          <h2 className="text-lg font-semibold text-stone-900 mb-4">Substitutions</h2>
+          <div className="space-y-3">
+            {substitutions.map((sub, i) => (
+              <div key={i} className="rounded-lg bg-stone-50 px-4 py-3 text-sm">
+                <p className="text-stone-800">
+                  <span className="font-medium">{sub.ingredient}</span>
+                  <span className="text-stone-400 mx-2">→</span>
+                  <span className="font-medium text-orange-700">{sub.substitute}</span>
+                </p>
+                <p className="text-stone-500 mt-1">{sub.reason}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function BudgetCard({ budgetFeasibility }) {
+      const { estimatedTotalCost, fitsBudget, note } = budgetFeasibility;
+
+      return (
+        <div className="bg-white rounded-xl shadow-sm border border-stone-200 p-6">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-semibold text-stone-900">Budget Feasibility</h2>
+            <span
+              className={`text-xs font-semibold px-3 py-1 rounded-full ${
+                fitsBudget
+                  ? 'bg-green-100 text-green-700'
+                  : 'bg-amber-100 text-amber-700'
+              }`}
+            >
+              {fitsBudget ? 'Within budget' : 'Over budget'}
+            </span>
+          </div>
+          <p className="text-2xl font-bold text-stone-900 mb-2">{estimatedTotalCost}</p>
+          <p className={`text-sm ${fitsBudget ? 'text-stone-600' : 'text-amber-700'}`}>{note}</p>
+        </div>
+      );
+    }
+
+    function App() {
+      const [people, setPeople] = useState(2);
+      const [diet, setDiet] = useState('veg');
+      const [budget, setBudget] = useState(500);
+      const [cuisine, setCuisine] = useState('');
+      const [energyLevel, setEnergyLevel] = useState('moderate');
+      const [allergies, setAllergies] = useState('');
+
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState(null);
+      const [result, setResult] = useState(null);
+      const [checkedItems, setCheckedItems] = useState(new Set());
+
+      function toggleItem(id) {
+        setCheckedItems((prev) => {
+          const next = new Set(prev);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+      }
+
+      async function handleSubmit(e) {
+        e.preventDefault();
+        setError(null);
+        setResult(null);
+        setCheckedItems(new Set());
+
+        if (!people || people < 1) {
+          setError('Please enter a valid number of people (at least 1).');
+          return;
+        }
+        if (!budget || budget < 1) {
+          setError('Please enter a valid daily budget.');
+          return;
+        }
+
+        setLoading(true);
+
+        try {
+          const response = await fetch('/api/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userInputs: {
+                people: Number(people),
+                diet,
+                budget: Number(budget),
+                cuisine: cuisine.trim(),
+                energyLevel,
+                allergies: allergies.trim(),
+              },
+            }),
+          });
+
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.error || `Server error (${response.status})`);
+          }
+
+          let parsed;
+          try {
+            parsed = parseClaudeJson(data.text);
+          } catch {
+            throw new Error('Could not parse AI response. Please try again.');
+          }
+
+          if (!validateResult(parsed)) {
+            throw new Error('AI response missing required fields. Please try again.');
+          }
+
+          setResult(parsed);
+        } catch (err) {
+          setError(err.message || 'Could not reach server. Is it running?');
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      return (
+        <div className="max-w-3xl mx-auto px-4 py-10">
+          <header className="mb-8 text-center">
+            <h1 className="text-3xl font-bold text-stone-900">Cooking To-Do</h1>
+            <p className="text-stone-500 mt-2 text-sm">
+              Personalized meal plan, grocery list, and budget check for your day
+            </p>
+          </header>
+
+          <form
+            onSubmit={handleSubmit}
+            className="bg-white rounded-xl shadow-sm border border-stone-200 p-6 mb-6"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-stone-700 mb-1">
+                  Number of people
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={people}
+                  onChange={(e) => setPeople(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-stone-700 mb-1">
+                  Dietary preference
+                </label>
+                <select
+                  value={diet}
+                  onChange={(e) => setDiet(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                >
+                  <option value="veg">Vegetarian</option>
+                  <option value="non-veg">Non-vegetarian</option>
+                  <option value="vegan">Vegan</option>
+                  <option value="eggetarian">Eggetarian</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-stone-700 mb-1">
+                  Daily budget (₹)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-stone-700 mb-1">
+                  Energy / time level
+                </label>
+                <select
+                  value={energyLevel}
+                  onChange={(e) => setEnergyLevel(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                >
+                  <option value="quick & easy">Quick &amp; easy</option>
+                  <option value="moderate">Moderate</option>
+                  <option value="elaborate">Elaborate</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-sm font-medium text-stone-700 mb-1">
+                  Cuisine preference <span className="text-stone-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. South Indian, Punjabi, Maharashtrian"
+                  value={cuisine}
+                  onChange={(e) => setCuisine(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-sm font-medium text-stone-700 mb-1">
+                  Allergies or ingredients to avoid{' '}
+                  <span className="text-stone-400 font-normal">(optional)</span>
+                </label>
+                <textarea
+                  rows="2"
+                  placeholder="e.g. peanuts, gluten, brinjal"
+                  value={allergies}
+                  onChange={(e) => setAllergies(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent resize-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="mt-6 w-full sm:w-auto px-6 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:bg-orange-300 text-white text-sm font-semibold rounded-lg transition-colors"
+            >
+              {loading ? 'Generating…' : 'Generate Plan'}
+            </button>
+          </form>
+
+          {loading && <LoadingSpinner />}
+
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-5 py-4 text-sm mb-6">
+              {error}
+            </div>
+          )}
+
+          {result && !loading && (
+            <div className="space-y-5">
+              <MealPlanCard mealPlan={result.mealPlan} />
+              <GroceryListCard
+                groceryList={result.groceryList}
+                checkedItems={checkedItems}
+                onToggle={toggleItem}
+              />
+              <SubstitutionsCard substitutions={result.substitutions} />
+              <BudgetCard budgetFeasibility={result.budgetFeasibility} />
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
